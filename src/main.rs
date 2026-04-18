@@ -1,8 +1,9 @@
-use std::{collections::HashMap, sync::Mutex, time::Instant};
+use std::{sync::Mutex, time::Instant};
 
 use rand::{rng, rngs::ThreadRng, seq::SliceRandom};
 
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Card {
@@ -29,58 +30,25 @@ impl Card {
 }
 
 #[derive(Debug, Clone)]
-struct SuitCounter {
-    suit1: u8,
-    suit2: u8,
-    suit3: u8,
-    suit4: u8,
-}
+struct SuitCounter([u8; 4]);
 
 impl SuitCounter {
     fn new() -> Self {
-        Self {
-            suit1: 0,
-            suit2: 0,
-            suit3: 0,
-            suit4: 0,
-        }
+        Self([0; 4])
     }
 
     fn get(&self, suit: u8) -> u8 {
-        match suit {
-            1 => self.suit1,
-            2 => self.suit2,
-            3 => self.suit3,
-            4 => self.suit4,
-            _ => unreachable!("Invalid suit"),
-        }
+        self.0[suit as usize]
     }
 
-    fn count(&mut self, c: Card) {
-        match c.suit {
-            1 => self.suit1 += 1,
-            2 => self.suit2 += 1,
-            3 => self.suit3 += 1,
-            4 => self.suit4 += 1,
-            _ => unreachable!("Invalid suit"),
-        }
+    fn count(&mut self, suit: u8) {
+        self.0[suit as usize] += 1;
     }
 
-    fn max(&self) -> u8 {
-        self.suit1.max(self.suit2).max(self.suit3).max(self.suit4)
-    }
-
-    fn max_suit(&self) -> u8 {
-        [
-            (1, self.suit1),
-            (2, self.suit2),
-            (3, self.suit3),
-            (4, self.suit4),
-        ]
-        .into_iter()
-        .max_by_key(|x| x.1)
-        .unwrap()
-        .0
+    // (suit, count)
+    fn max(&self) -> (u8, u8) {
+        let (suit, count) = self.0.into_iter().enumerate().max_by_key(|x| x.1).unwrap();
+        (suit as u8, count)
     }
 }
 
@@ -96,16 +64,8 @@ impl Hand {
     fn classify(&self) -> HandType {
         let mut total_suits = SuitCounter::new();
         for c in self.0 {
-            total_suits.count(c);
+            total_suits.count(c.suit);
         }
-        let mut total_suits_arr = [
-            total_suits.suit1,
-            total_suits.suit2,
-            total_suits.suit3,
-            total_suits.suit4,
-        ];
-
-        total_suits_arr.sort_by(|a, b| b.cmp(a));
 
         let mut prev = self.0[0];
         let mut in_a_row = 1u8;
@@ -113,13 +73,13 @@ impl Hand {
         let mut is_max_straight = false;
 
         let mut suits = SuitCounter::new();
-        suits.count(prev);
+        suits.count(prev.suit);
         let mut max_suits = suits.clone();
 
         for c in self.0[1..].iter() {
             if c.rank - prev.rank == 1 {
                 in_a_row += 1;
-                suits.count(*c);
+                suits.count(c.suit);
                 if in_a_row >= max_in_a_row {
                     max_in_a_row = in_a_row;
                     max_suits = suits.clone();
@@ -127,23 +87,26 @@ impl Hand {
             } else {
                 in_a_row = 1;
                 suits = SuitCounter::new();
-                suits.count(*c);
+                suits.count(c.suit);
             }
             prev = *c;
         }
         // allow high aces
-        if in_a_row >= 4 && prev.rank == 13 && self.0[0].rank == 1 {
+        if in_a_row >= 4 && prev.rank == 12 && self.0[0].rank == 0 {
             max_in_a_row += 1;
-            max_suits.count(self.0[0]);
+            max_suits.count(self.0[0].suit);
             is_max_straight = true;
         }
-        let suited_in_straight = max_suits.max();
-        let total_of_straight_suit = total_suits.get(max_suits.max_suit());
+        let (suit_of_straight, num_suited_in_straight) = max_suits.max();
+        let total_of_straight_suit = total_suits.get(suit_of_straight);
+
+        let mut total_suits_arr = total_suits.0;
+        total_suits_arr.sort_by(|a, b| b.cmp(a));
 
         let mut ranks = [0; 13];
 
         for c in self.0 {
-            ranks[c.rank as usize - 1] += 1;
+            ranks[c.rank as usize] += 1;
         }
 
         ranks.sort_by(|a, b| b.cmp(a));
@@ -151,7 +114,7 @@ impl Hand {
         match (
             max_in_a_row,
             is_max_straight,
-            suited_in_straight,
+            num_suited_in_straight,
             total_of_straight_suit,
             ranks,
             total_suits_arr,
@@ -200,8 +163,8 @@ struct Deck {
 
 impl Deck {
     fn new() -> Self {
-        let cards = (1..=4)
-            .flat_map(|suit| (1..=13).map(move |rank| Card::new(suit, rank)))
+        let cards = (0..4)
+            .flat_map(|suit| (0..13).map(move |rank| Card::new(suit, rank)))
             .collect::<Vec<_>>();
         Self {
             cards: cards.try_into().expect("Invalid deck size"),
@@ -216,7 +179,6 @@ impl Deck {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(u8)]
 enum HandType {
     HighCard,
 
@@ -260,8 +222,44 @@ enum HandType {
                       // RoyalFlushPair,        // T J Q K A, 5 suited + 2
 }
 
+impl std::fmt::Display for HandType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::HighCard => write!(f, "High Card"),
+            Self::Pair => write!(f, "Pair"),
+            Self::TwoPair => write!(f, "Two Pair"),
+            Self::Trips => write!(f, "Trips"),
+            Self::Straight => write!(f, "Straight"),
+            Self::Flush => write!(f, "Flush"),
+            Self::FullHouse => write!(f, "Full House"),
+            Self::Quads => write!(f, "Quads"),
+            Self::StraightFlush => write!(f, "Straight Flush"),
+            Self::RoyalFlush => write!(f, "Royal Flush"),
+            Self::ThreePair => write!(f, "Three Pair"),
+            Self::DoubleTrips => write!(f, "Double Trips"),
+            Self::Straighter => write!(f, "Straighter"),
+            Self::Flow => write!(f, "Flow"),
+            Self::FullerHouse => write!(f, "Fuller House"),
+            Self::StraightFlow => write!(f, "Straight Flow"),
+            Self::StraighterFlush => write!(f, "Straighter Flush"),
+            Self::StraighterFlow => write!(f, "Straighter Flow"),
+            Self::RoyalStraighterFlow => write!(f, "Royal Flow"),
+            Self::ThirdWheel => write!(f, "Third Wheel"),
+            Self::FullestHouse => write!(f, "Fullest House"),
+            Self::Straightest => write!(f, "Straightest"),
+            Self::Flood => write!(f, "Flood"),
+            Self::StraightFlood => write!(f, "Straight Flood"),
+            Self::StraighterFlood => write!(f, "Straighter Flood"),
+            Self::StraightestFlush => write!(f, "Straightest Flush"),
+            Self::StraightestFlow => write!(f, "Straightest Flow"),
+            Self::StraightestFlood => write!(f, "Straightest Flood"),
+            Self::RoyalStraightestFlood => write!(f, "Royal Flood"),
+        }
+    }
+}
+
 struct Stats {
-    hits: HashMap<HandType, usize>,
+    hits: FxHashMap<HandType, usize>,
     total: usize,
     start: Instant,
 }
@@ -270,7 +268,7 @@ fn main() {
     const HANDS_PER_JOB: usize = 10_000_000;
 
     let stats = Mutex::new(Stats {
-        hits: HashMap::new(),
+        hits: FxHashMap::default(),
         total: 0,
         start: Instant::now(),
     });
@@ -278,7 +276,7 @@ fn main() {
     (0..)
         .par_bridge()
         .map(|_| {
-            let mut hits: HashMap<HandType, usize> = HashMap::new();
+            let mut hits: FxHashMap<HandType, usize> = FxHashMap::default();
 
             let mut deck = Deck::new();
 
@@ -311,6 +309,7 @@ fn main() {
                     n.1,
                     (n.1 as f64 / total as f64) * 100.0
                 );
+                // println!("{}\t{}", n.0, n.1 as f64 / total as f64);
             }
             println!(
                 "processed {} hands at {} hands per second",
