@@ -1,6 +1,8 @@
-use std::{collections::HashMap, hint::black_box, time::Instant};
+use std::{collections::HashMap, sync::Mutex, time::Instant};
 
 use rand::{rng, rngs::ThreadRng, seq::SliceRandom};
+
+use rayon::prelude::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Card {
@@ -82,6 +84,7 @@ impl SuitCounter {
     }
 }
 
+#[derive(Debug)]
 struct Hand([Card; 7]);
 
 impl Hand {
@@ -129,18 +132,13 @@ impl Hand {
             prev = *c;
         }
         // allow high aces
-        if prev.rank == 13 && self.0[0].rank == 1 {
+        if in_a_row >= 4 && prev.rank == 13 && self.0[0].rank == 1 {
             max_in_a_row += 1;
             max_suits.count(self.0[0]);
             is_max_straight = true;
         }
         let suited_in_straight = max_suits.max();
         let total_of_straight_suit = total_suits.get(max_suits.max_suit());
-        // let max_suit = dbg!(max_suits).max();
-
-        // dbg!(max_suit);
-        // dbg!(max_in_a_row);
-        // dbg!(is_max_straight);
 
         let mut ranks = [0; 13];
 
@@ -182,6 +180,7 @@ impl Hand {
             (5, true, 5, 5, _, _) => HandType::RoyalFlush,
             (5, _, 5, 5, _, _) => HandType::StraightFlush,
             (_, _, _, _, [4, ..], _) => HandType::Quads,
+            (_, _, _, _, [3, 2, ..], _) => HandType::FullHouse,
             (5, _, _, _, _, _) => HandType::Straight,
             (_, _, _, _, _, [5, ..]) => HandType::Flush,
             (_, _, _, _, [3, ..], _) => HandType::Trips,
@@ -212,7 +211,7 @@ impl Deck {
 
     fn deal(&mut self) -> Hand {
         self.cards.shuffle(&mut self.rng);
-        Hand(self.cards[0..7].try_into().expect("Invalid hand size"))
+        Hand::new(self.cards[0..7].try_into().expect("Invalid hand size"))
     }
 }
 
@@ -227,6 +226,7 @@ enum HandType {
     Trips,         // 3
     Straight,      // 5 in a row
     Flush,         // 5 suited
+    FullHouse,     // 3-2
     Quads,         // 4
     StraightFlush, // 5 in a row, 5 suited
     RoyalFlush,    // T J Q K A, 5 suited
@@ -260,35 +260,49 @@ enum HandType {
                       // RoyalFlushPair,        // T J Q K A, 5 suited + 2
 }
 
+struct Stats {
+    hits: HashMap<HandType, usize>,
+    total: usize,
+    start: Instant,
+}
+
 fn main() {
-    // let hand = Hand::new([
-    //     Card::new(1, 8),
-    //     Card::new(2, 9),
-    //     Card::new(3, 10),
-    //     Card::new(4, 11),
-    //     Card::new(1, 12),
-    //     Card::new(2, 13),
-    //     Card::new(3, 1),
-    // ]);
+    const HANDS_PER_JOB: usize = 10_000_000;
 
-    // println!("{:?}", hand.classify());
+    let stats = Mutex::new(Stats {
+        hits: HashMap::new(),
+        total: 0,
+        start: Instant::now(),
+    });
 
-    let mut deck = Deck::new();
-    let mut start = Instant::now();
-    let mut i = 1;
+    (0..)
+        .par_bridge()
+        .map(|_| {
+            let mut hits: HashMap<HandType, usize> = HashMap::new();
 
-    let mut hits: HashMap<HandType, usize> = HashMap::new();
-    let mut total = 0usize;
+            let mut deck = Deck::new();
 
-    loop {
-        let hand_type = deck.deal().classify();
-        *hits.entry(hand_type).or_default() += 1;
-        total += 1;
-        if i >= 1000000 {
-            let mut x = hits
+            for _ in 0..HANDS_PER_JOB {
+                let hand = deck.deal();
+                let hand_type = hand.classify();
+                *hits.entry(hand_type).or_default() += 1;
+            }
+            hits
+        })
+        .for_each(|result| {
+            let mut lock = stats.lock().unwrap();
+            lock.total += HANDS_PER_JOB;
+            let total = lock.total;
+            let start = lock.start;
+            for (k, v) in result {
+                *lock.hits.entry(k).or_default() += v;
+            }
+            let mut x = lock
+                .hits
                 .iter()
                 .map(|(typ, freq)| (*typ, *freq))
                 .collect::<Vec<_>>();
+            drop(lock);
             x.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
             for n in x {
                 println!(
@@ -298,18 +312,13 @@ fn main() {
                     (n.1 as f64 / total as f64) * 100.0
                 );
             }
-            let now = start.elapsed().as_secs_f64();
-            start = Instant::now();
             println!(
-                "processed {total} hands at {} hands per second",
-                (i as f64 / now) as usize
+                "processed {} hands at {} hands per second",
+                total,
+                (total as f64 / start.elapsed().as_secs_f64()) as usize
             );
             println!();
-            println!();
-            i = 0;
-        }
-        i += 1;
-    }
+        });
 }
 
 /*
@@ -368,4 +377,127 @@ HighCard: 100629180             19.926570
 TwoPair: 110195362             21.820864
 Pair: 230821497             45.707227
 processed 505000000 hands at 3397560 hands per second
+
+RoyalStraighterFlow: 1             0.000000
+StraightestFlood: 1             0.000000
+StraighterFlood: 3             0.000000
+StraightestFlow: 7             0.000000
+StraighterFlow: 14             0.000000
+StraightFlood: 25             0.000001
+StraightestFlush: 25             0.000001
+RoyalFlush: 131             0.000004
+StraighterFlush: 209             0.000006
+StraightFlow: 336             0.000010
+StraightFlush: 666             0.000020
+Straightest: 689             0.000021
+FullestHouse: 15093             0.000463
+Straighter: 15438             0.000474
+Flood: 167491             0.005138
+Straight: 290955             0.008925
+FullerHouse: 1002430             0.030749
+DoubleTrips: 1339862             0.041100
+ThirdWheel: 3011757             0.092385
+Quads: 4461550             0.136857
+Flow: 6525105             0.200157
+ThreePair: 60209777             1.846926
+Flush: 92938057             2.850861
+Trips: 238971252             7.330407
+HighCard: 649653717             19.928028
+TwoPair: 711235324             21.817034
+Pair: 1490160085             45.710432
+processed 3260000000 hands at 34456988 hands per second
+
+RoyalStraightestFlood: 39             0.000006
+StraightestFlood: 124             0.000020
+StraighterFlood: 1030             0.000166
+RoyalStraighterFlow: 1450             0.000234
+StraighterFlow: 2636             0.000425
+FullestHouse: 2887             0.000466
+StraightestFlow: 3449             0.000556
+StraightFlood: 3663             0.000591
+Flood: 26735             0.004312
+RoyalFlush: 27963             0.004510
+StraightestFlush: 30283             0.004884
+StraightFlow: 32827             0.005295
+StraightFlush: 35650             0.005750
+StraighterFlush: 69501             0.011210
+FullerHouse: 191271             0.030850
+DoubleTrips: 254396             0.041032
+ThirdWheel: 572405             0.092323
+Straightest: 649845             0.104814
+Quads: 848817             0.136906
+Flow: 1200999             0.193710
+Straighter: 4858573             0.783641
+ThreePair: 11449126             1.846633
+Flush: 16482342             2.658442
+Straight: 22916406             3.696195
+Trips: 45326077             7.310658
+HighCard: 104284427             16.820069
+TwoPair: 135106098             21.791306
+Pair: 275620981             44.454997
+processed 620000000 hands at 25444661 hands per second
+
+
+RoyalStraightestFlood: 133             0.000003
+StraightestFlood: 842             0.000021
+RoyalStraighterFlow: 2551             0.000063
+StraighterFlood: 5731             0.000140
+StraighterFlow: 17942             0.000440
+FullestHouse: 18912             0.000464
+StraightFlood: 19751             0.000484
+StraightestFlow: 20433             0.000501
+RoyalFlush: 34680             0.000850
+StraightFlow: 167180             0.004098
+Flood: 182947             0.004484
+StraightestFlush: 184646             0.004526
+StraightFlush: 248495             0.006091
+StraighterFlush: 366054             0.008972
+FullerHouse: 1254712             0.030753
+DoubleTrips: 1674211             0.041035
+ThirdWheel: 3767099             0.092331
+Straightest: 3791044             0.092918
+Quads: 5581894             0.136811
+Flow: 7951752             0.194896
+Straighter: 26361971             0.646127
+ThreePair: 75346085             1.846718
+FullHouse: 100497797             2.463181
+Flush: 110013488             2.696409
+Straight: 119703040             2.933898
+Trips: 197977132             4.852381
+HighCard: 710413682             17.412100
+TwoPair: 889482047             21.801031
+Pair: 1824913749             44.728278
+processed 4080000000 hands at 27389058 hands per second
+
+RoyalStraightestFlood: 137             0.000003
+StraightestFlood: 801             0.000019
+RoyalStraighterFlow: 2556             0.000061
+StraighterFlood: 5946             0.000143
+StraighterFlow: 18218             0.000438
+FullestHouse: 19450             0.000468
+StraightFlood: 20307             0.000488
+StraightestFlow: 21127             0.000508
+RoyalFlush: 35195             0.000846
+StraightFlow: 170154             0.004090
+Flood: 186641             0.004487
+StraightestFlush: 188801             0.004538
+StraightFlush: 254179             0.006110
+StraighterFlush: 373263             0.008973
+FullerHouse: 1283147             0.030845
+DoubleTrips: 1709614             0.041096
+ThirdWheel: 3840385             0.092317
+Straightest: 3865943             0.092931
+Quads: 5690233             0.136784
+Flow: 8107755             0.194898
+Straighter: 26877668             0.646098
+ThreePair: 76845600             1.847250
+FullHouse: 102444440             2.462607
+Flush: 112165394             2.696284
+Straight: 122051540             2.933931
+Trips: 201875130             4.852768
+HighCard: 724349963             17.412259
+TwoPair: 906947620             21.801625
+Pair: 1860648793             44.727134
+processed 4160000000 hands at 27647602 hands per second
+
 */

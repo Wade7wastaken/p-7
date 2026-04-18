@@ -2,8 +2,13 @@
 name = "p7"
 version = "0.1.0"
 edition = "2024"
-channel = "nightly"
 
 [dependencies]
 rand = "0.10.1"
+rayon = "1.12.0"
 
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = "symbols"
