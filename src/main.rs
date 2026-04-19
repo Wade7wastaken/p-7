@@ -70,7 +70,6 @@ impl Hand {
         let mut prev = self.0[0];
         let mut in_a_row = 1u8;
         let mut max_in_a_row = 1;
-        let mut is_max_straight = false;
 
         let mut suits = SuitCounter::new();
         suits.count(prev.suit);
@@ -95,7 +94,6 @@ impl Hand {
         if in_a_row >= 4 && prev.rank == 12 && self.0[0].rank == 0 {
             max_in_a_row += 1;
             max_suits.count(self.0[0].suit);
-            is_max_straight = true;
         }
         let (suit_of_straight, num_suited_in_straight) = max_suits.max();
         let total_of_straight_suit = total_suits.get(suit_of_straight);
@@ -113,42 +111,38 @@ impl Hand {
 
         match (
             max_in_a_row,
-            is_max_straight,
             num_suited_in_straight,
             total_of_straight_suit,
             ranks,
             total_suits_arr,
         ) {
-            (7, true, 7, 7, _, _) => HandType::RoyalStraightestFlood,
-            (7, _, 7, 7, _, _) => HandType::StraightestFlood,
-            (7, _, 6, 6, _, _) => HandType::StraightestFlow,
-            (7, _, 5, 5, _, _) => HandType::StraightestFlush,
-            (6, _, 6, 7, _, _) => HandType::StraighterFlood,
-            (5, _, 5, 7, _, _) => HandType::StraightFlood,
-            (_, _, _, _, _, [7, ..]) => HandType::Flood,
-            (7, _, _, _, _, _) => HandType::Straightest,
-            (_, _, _, _, [4, 3, ..], _) => HandType::FullestHouse,
-            (_, _, _, _, [3, 2, 2, ..], _) => HandType::ThirdWheel,
+            (7, 7, 7, _, _) => HandType::StraightestFlood,
+            (7, 6, 6, _, _) => HandType::StraightestFlow,
+            (7, 5, 5, _, _) => HandType::StraightestFlush,
+            (6, 6, 7, _, _) => HandType::StraighterFlood,
+            (5, 5, 7, _, _) => HandType::StraightFlood,
+            (_, _, _, _, [7, ..]) => HandType::Flood,
+            (7, _, _, _, _) => HandType::Straightest,
+            (_, _, _, [4, 3, ..], _) => HandType::FullestHouse,
+            (_, _, _, [3, 2, 2, ..], _) => HandType::ThirdWheel,
 
-            (6, true, 6, 6, _, _) => HandType::RoyalStraighterFlow,
-            (6, _, 6, 6, _, _) => HandType::StraighterFlow,
-            (6, _, 5, 5, _, _) => HandType::StraighterFlush,
-            (5, _, 5, 6, _, _) => HandType::StraightFlow,
-            (_, _, _, _, [4, 2, ..], _) => HandType::FullerHouse,
-            (_, _, _, _, _, [6, ..]) => HandType::Flow,
-            (6, _, _, _, _, _) => HandType::Straighter,
-            (_, _, _, _, [3, 3, ..], _) => HandType::DoubleTrips,
-            (_, _, _, _, [2, 2, 2, ..], _) => HandType::ThreePair,
+            (6, 6, 6, _, _) => HandType::StraighterFlow,
+            (6, 5, 5, _, _) => HandType::StraighterFlush,
+            (5, 5, 6, _, _) => HandType::StraightFlow,
+            (_, _, _, [4, 2, ..], _) => HandType::FullerHouse,
+            (_, _, _, _, [6, ..]) => HandType::Flow,
+            (6, _, _, _, _) => HandType::Straighter,
+            (_, _, _, [3, 3, ..], _) => HandType::DoubleTrips,
+            (_, _, _, [2, 2, 2, ..], _) => HandType::ThreePair,
 
-            (5, true, 5, 5, _, _) => HandType::RoyalFlush,
-            (5, _, 5, 5, _, _) => HandType::StraightFlush,
-            (_, _, _, _, [4, ..], _) => HandType::Quads,
-            (_, _, _, _, [3, 2, ..], _) => HandType::FullHouse,
-            (5, _, _, _, _, _) => HandType::Straight,
-            (_, _, _, _, _, [5, ..]) => HandType::Flush,
-            (_, _, _, _, [3, ..], _) => HandType::Trips,
-            (_, _, _, _, [2, 2, ..], _) => HandType::TwoPair,
-            (_, _, _, _, [2, ..], _) => HandType::Pair,
+            (5, 5, 5, _, _) => HandType::StraightFlush,
+            (_, _, _, [4, ..], _) => HandType::Quads,
+            (_, _, _, [3, 2, ..], _) => HandType::FullHouse,
+            (5, _, _, _, _) => HandType::Straight,
+            (_, _, _, _, [5, ..]) => HandType::Flush,
+            (_, _, _, [3, ..], _) => HandType::Trips,
+            (_, _, _, [2, 2, ..], _) => HandType::TwoPair,
+            (_, _, _, [2, ..], _) => HandType::Pair,
 
             _ => HandType::HighCard,
         }
@@ -191,18 +185,16 @@ enum HandType {
     FullHouse,     // 3-2
     Quads,         // 4
     StraightFlush, // 5 in a row, 5 suited
-    RoyalFlush,    // T J Q K A, 5 suited
 
     // 6 + Kicker
-    ThreePair,           // 2-2-2
-    DoubleTrips,         // 3-3
-    Straighter,          // 6 in a row
-    Flow,                // 6 suited
-    FullerHouse,         // 4-2
-    StraightFlow,        // 5 in a row, 6 suited
-    StraighterFlush,     // 6 in a row, 5 suited
-    StraighterFlow,      // 6 in a row, 6 suited
-    RoyalStraighterFlow, // 9 T J Q K A, 6 suited
+    ThreePair,       // 2-2-2
+    DoubleTrips,     // 3-3
+    Straighter,      // 6 in a row
+    Flow,            // 6 suited
+    FullerHouse,     // 4-2
+    StraightFlow,    // 5 in a row, 6 suited
+    StraighterFlush, // 6 in a row, 5 suited
+    StraighterFlow,  // 6 in a row, 6 suited
 
     // 7
     ThirdWheel,       // 2-2-3
@@ -214,7 +206,6 @@ enum HandType {
     StraightestFlush, // 7 in a row, 5 suited
     StraightestFlow,  // 7 in a row, 6 suited
     StraightestFlood, // 7 in a row, 7 suited
-    RoyalStraightestFlood, // 8 9 T J Q K A, 7 suited
 
                       // StraightPair,          // 5 in a row + 2
                       // FlushPair,             // 5 suited + 2
@@ -234,7 +225,6 @@ impl std::fmt::Display for HandType {
             Self::FullHouse => write!(f, "Full House"),
             Self::Quads => write!(f, "Quads"),
             Self::StraightFlush => write!(f, "Straight Flush"),
-            Self::RoyalFlush => write!(f, "Royal Flush"),
             Self::ThreePair => write!(f, "Three Pair"),
             Self::DoubleTrips => write!(f, "Double Trips"),
             Self::Straighter => write!(f, "Straighter"),
@@ -243,7 +233,6 @@ impl std::fmt::Display for HandType {
             Self::StraightFlow => write!(f, "Straight Flow"),
             Self::StraighterFlush => write!(f, "Straighter Flush"),
             Self::StraighterFlow => write!(f, "Straighter Flow"),
-            Self::RoyalStraighterFlow => write!(f, "Royal Flow"),
             Self::ThirdWheel => write!(f, "Third Wheel"),
             Self::FullestHouse => write!(f, "Fullest House"),
             Self::Straightest => write!(f, "Straightest"),
@@ -253,7 +242,6 @@ impl std::fmt::Display for HandType {
             Self::StraightestFlush => write!(f, "Straightest Flush"),
             Self::StraightestFlow => write!(f, "Straightest Flow"),
             Self::StraightestFlood => write!(f, "Straightest Flood"),
-            Self::RoyalStraightestFlood => write!(f, "Royal Flood"),
         }
     }
 }
@@ -265,16 +253,15 @@ struct Stats {
 }
 
 fn main() {
-    const HANDS_PER_JOB: usize = 1000000;
+    const HANDS_PER_JOB: usize = 10_000_000;
 
     let stats = Mutex::new(Stats {
         hits: FxHashMap::default(),
         total: 0,
         start: Instant::now(),
     });
-    
-    
-    (0..3).par_bridge().for_each(|_| {
+
+    (0..).par_bridge().for_each(|_| {
         let mut hits: FxHashMap<HandType, usize> = FxHashMap::default();
 
         let mut deck = Deck::new();
@@ -299,13 +286,13 @@ fn main() {
         drop(lock);
         x.sort_unstable_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
         for n in x {
-            println!(
-                "{:?}: {}             {:.6}",
-                n.0,
-                n.1,
-                (n.1 as f64 / total as f64) * 100.0
-            );
-            // println!("{}\t{}", n.0, n.1 as f64 / total as f64);
+            // println!(
+            //     "{:?}: {}             {:.6}",
+            //     n.0,
+            //     n.1,
+            //     (n.1 as f64 / total as f64) * 100.0
+            // );
+            println!("{}\t{}", n.0, n.1 as f64 / total as f64);
         }
         println!(
             "processed {} hands at {} hands per second",

@@ -12,5 +12,5 @@ rustc-hash = "2.1.2"
 codegen-units = 1
 lto = "fat"
 panic = "abort"
-# strip = "symbols"
-debug = true
+strip = "symbols"
+# debug = true
