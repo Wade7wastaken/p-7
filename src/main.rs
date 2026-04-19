@@ -57,7 +57,7 @@ struct Hand([Card; 7]);
 
 impl Hand {
     fn new(mut cards: [Card; 7]) -> Self {
-        cards.sort();
+        cards.sort_unstable();
         Self(cards)
     }
 
@@ -101,7 +101,7 @@ impl Hand {
         let total_of_straight_suit = total_suits.get(suit_of_straight);
 
         let mut total_suits_arr = total_suits.0;
-        total_suits_arr.sort_by(|a, b| b.cmp(a));
+        total_suits_arr.sort_unstable_by(|a, b| b.cmp(a));
 
         let mut ranks = [0; 13];
 
@@ -109,7 +109,7 @@ impl Hand {
             ranks[c.rank as usize] += 1;
         }
 
-        ranks.sort_by(|a, b| b.cmp(a));
+        ranks.sort_unstable_by(|a, b| b.cmp(a));
 
         match (
             max_in_a_row,
@@ -265,59 +265,55 @@ struct Stats {
 }
 
 fn main() {
-    const HANDS_PER_JOB: usize = 10_000_000;
+    const HANDS_PER_JOB: usize = 1000000;
 
     let stats = Mutex::new(Stats {
         hits: FxHashMap::default(),
         total: 0,
         start: Instant::now(),
     });
+    
+    
+    (0..3).par_bridge().for_each(|_| {
+        let mut hits: FxHashMap<HandType, usize> = FxHashMap::default();
 
-    (0..)
-        .par_bridge()
-        .map(|_| {
-            let mut hits: FxHashMap<HandType, usize> = FxHashMap::default();
+        let mut deck = Deck::new();
 
-            let mut deck = Deck::new();
-
-            for _ in 0..HANDS_PER_JOB {
-                let hand = deck.deal();
-                let hand_type = hand.classify();
-                *hits.entry(hand_type).or_default() += 1;
-            }
-            hits
-        })
-        .for_each(|result| {
-            let mut lock = stats.lock().unwrap();
-            lock.total += HANDS_PER_JOB;
-            let total = lock.total;
-            let start = lock.start;
-            for (k, v) in result {
-                *lock.hits.entry(k).or_default() += v;
-            }
-            let mut x = lock
-                .hits
-                .iter()
-                .map(|(typ, freq)| (*typ, *freq))
-                .collect::<Vec<_>>();
-            drop(lock);
-            x.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
-            for n in x {
-                println!(
-                    "{:?}: {}             {:.6}",
-                    n.0,
-                    n.1,
-                    (n.1 as f64 / total as f64) * 100.0
-                );
-                // println!("{}\t{}", n.0, n.1 as f64 / total as f64);
-            }
+        for _ in 0..HANDS_PER_JOB {
+            let hand = deck.deal();
+            let hand_type = hand.classify();
+            *hits.entry(hand_type).or_default() += 1;
+        }
+        let mut lock = stats.lock().unwrap();
+        lock.total += HANDS_PER_JOB;
+        let total = lock.total;
+        let start = lock.start;
+        for (k, v) in hits {
+            *lock.hits.entry(k).or_default() += v;
+        }
+        let mut x = lock
+            .hits
+            .iter()
+            .map(|(typ, freq)| (*typ, *freq))
+            .collect::<Vec<_>>();
+        drop(lock);
+        x.sort_unstable_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+        for n in x {
             println!(
-                "processed {} hands at {} hands per second",
-                total,
-                (total as f64 / start.elapsed().as_secs_f64()) as usize
+                "{:?}: {}             {:.6}",
+                n.0,
+                n.1,
+                (n.1 as f64 / total as f64) * 100.0
             );
-            println!();
-        });
+            // println!("{}\t{}", n.0, n.1 as f64 / total as f64);
+        }
+        println!(
+            "processed {} hands at {} hands per second",
+            total,
+            (total as f64 / start.elapsed().as_secs_f64()) as usize
+        );
+        println!();
+    });
 }
 
 /*
