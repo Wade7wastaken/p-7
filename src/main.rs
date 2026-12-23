@@ -70,33 +70,39 @@ impl Hand {
         let mut prev = self.0[0];
         let mut in_a_row = 1u8;
         let mut max_in_a_row = 1;
-
-        let mut suits = SuitCounter::new();
-        suits.count(prev.suit);
-        let mut max_suits = suits.clone();
+        
+        let mut max_straight_suit = prev.suit;
+        let mut straight_suit_count = 1;
+        let mut max_straight_suit_count = 1;
 
         for c in self.0[1..].iter() {
             if c.rank - prev.rank == 1 {
                 in_a_row += 1;
-                suits.count(c.suit);
                 if in_a_row >= max_in_a_row {
                     max_in_a_row = in_a_row;
-                    max_suits = suits.clone();
+                }
+                if c.suit == cur_straight_suit {
+                    straight_suit_count += 1;
+                    if straight_suit_count >= max_straight_suit_count {
+                        max_straight_suit_count = straight_suit_count;
+                    }
+                } else {
+                    cur_straight_suit = c.suit;
+                    straight_suit_count = 1;
                 }
             } else {
                 in_a_row = 1;
-                suits = SuitCounter::new();
-                suits.count(c.suit);
+                cur_straight_suit = c.suit;
+                straight_suit_count = 1;
             }
             prev = *c;
         }
         // allow high aces
         if in_a_row >= 4 && prev.rank == 12 && self.0[0].rank == 0 {
             max_in_a_row += 1;
-            max_suits.count(self.0[0].suit);
         }
-        let (suit_of_straight, num_suited_in_straight) = max_suits.max();
-        let total_of_straight_suit = total_suits.get(suit_of_straight);
+        // let (suit_of_straight, num_suited_in_straight) = max_suits.max();
+        // let total_of_straight_suit = total_suits.get(suit_of_straight);
 
         let mut total_suits_arr = total_suits.0;
         total_suits_arr.sort_unstable_by(|a, b| b.cmp(a));
@@ -111,8 +117,7 @@ impl Hand {
 
         match (
             max_in_a_row,
-            num_suited_in_straight,
-            total_of_straight_suit,
+            max_straight_suit_count,
             ranks,
             total_suits_arr,
         ) {
